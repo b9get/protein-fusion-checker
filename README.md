@@ -164,10 +164,11 @@ app. UniProt and AlphaFold DB for data, both CC BY 4.0.
 
 ## Fun Easter eggs
 
-- **The sci-fi alien look** came from the Jackbox game Push the Button.
-- **The stars are your protein.** Each speck is one position along the chain, brighter
-  where the model is more confident, scattered from a seed made of the accession so every
-  protein gets its own sky. Move your cursor near them.
+- The sci-fi alien look came from the Jackbox game Push the Button.
+- Try: kryptonite. Or vibranium. Something fun shows up.
+- The stars are your protein. Each speck is one position along the amino acid chain,
+  brighter where the model is more confident about it. Move your cursor near them.
+- Up, up, down, down, left, right, left, right, B, A.
 
 ## Licence and disclaimer
 

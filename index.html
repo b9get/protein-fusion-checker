@@ -260,6 +260,10 @@ const uni=q=>get(UNIPROT+'search?query='+encodeURIComponent(q)+FIELDS,'json').th
 const tidy=r=>{const d=r.proteinDescription||{},o=r.organism||{};
   return{acc:r.primaryAccession,name:(d.recommendedName||d.submissionNames?.[0])?.fullName?.value||r.primaryAccession,
     org:o.commonName?`${o.commonName} (${o.scientificName})`:o.scientificName||'',len:r.sequence?.length||0}};
+// A short list of proteins from fiction. Searching one gets a straight answer rather
+// than the usual "nothing found", which would read as if the search had broken.
+const FICTION='unobtainium midichlorian midichlorians adamantium kryptonite vibranium dilithium carbonite mithril eternium naquadah tiberium flubber ectoplasm'.split(' ');
+const madeUp=t=>FICTION.includes(t.toLowerCase().replace(/[^a-z0-9]/gi,''));
 const ACC=/^([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2})$/i;
 async function find(text){
   const words=text.replace(/[^\p{L}\p{N}\s'-]/gu,' ').replace(/\b(AND|OR|NOT)\b/g,' ').trim();
@@ -280,6 +284,7 @@ async function find(text){
 async function search(){
   const text=$('q').value.trim(), no=++searchNo, box=$('hits');
   $('chips').hidden=!!text; box.hidden=!text; if(!text)return;
+  if(madeUp(text)){box.replaceChildren(el('p',`No structure for “${text}” in this universe.`));return}
   if(!box.querySelector('button'))box.replaceChildren(el('p','Searching'));
   try{
     await ready;
@@ -585,6 +590,7 @@ const cut=(()=>{
   async function look(){
     const text=$('fq').value.trim(),no=++findNo,box=$('fhits');
     if(!text){box.replaceChildren();return}
+    if(madeUp(text)){box.replaceChildren(el('p',`No structure for “${text}” in this universe.`));return}
     if(!box.querySelector('button'))box.replaceChildren(el('p','Searching'));
     try{
       await ready;const r=await find(text);if(no!==findNo)return;
@@ -730,6 +736,8 @@ const move=(()=>{
 
   return{zoom,reset,
     home(v){halt();p=gp=v.slice(0,3);d=gd=FAR-v[3];q=v.slice(4,8);h={p,d,q}},
+    // Konami code: two full turns, slowing to a stop on its own
+    roll(){if(calm())return;vx=vy=0;spin=Math.PI*4;go()},
     intro(){if(calm()){show();return}q=unit(mul([0,-Math.sin(Math.PI/3),0,Math.cos(Math.PI/3)],q));spin=Math.PI*2/3;show();go()},
     show(atoms){if(!atoms.length)return;halt();const c=k=>atoms.reduce((t,a)=>t+a[k],0)/atoms.length,m=[c('x'),c('y'),c('z')];
       const r=Math.max(...atoms.map(a=>Math.hypot(a.x-m[0],a.y-m[1],a.z-m[2])));gp=m.map(n=>-n);gd=Math.max(h.d*.12,Math.min(h.d,(r+6)/TAN/Math.min(1,S.clientWidth/S.clientHeight)));go()},
@@ -824,8 +832,23 @@ const dust=(()=>{
   addEventListener('pointermove',e=>{if(still()||e.pointerType!=='mouse')return;mx=e.clientX-box.left;my=e.clientY-box.top;go()},{passive:true});
   addEventListener('pointerleave',()=>{mx=my=-1e5;go()},{passive:true});
   addEventListener('blur',()=>{mx=my=-1e5;go()});
-  return{build};
+  // Wakes every speck at once, then lets the normal decay settle it back
+  const flare=()=>{if(still())return;mx=w/2;my=h/2;for(const o of dots)o.g=1;go()};
+  return{build,flare};
 })();
+
+// Up up down down left right left right B A
+{
+  const CODE=['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
+  let at=0;
+  addEventListener('keydown',e=>{
+    if(e.target.tagName==='INPUT')return;
+    const k=e.key.length===1?e.key.toLowerCase():e.key;
+    at=k===CODE[at]?at+1:(k===CODE[0]?1:0);
+    if(at<CODE.length)return;
+    at=0;dust.flare();move.roll();
+  });
+}
 const sizeWatch=new ResizeObserver(()=>{if(viewer)move.resize();strip();dust.build()});sizeWatch.observe($('stage'));
 new ResizeObserver(()=>dust.build()).observe($('dust'));
 
