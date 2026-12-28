@@ -1,4 +1,4 @@
-# Where to cut it
+# Protein fusion checker
 
 A browser tool for looking at a predicted protein structure, seeing how much of it the
 model actually believes, and finding the places in the chain you could cut it to fuse it
@@ -7,20 +7,17 @@ single confident-looking number.
 
 **Live:** https://b9get.github.io/protein-fusion-checker/
 
-No build step, no backend, no API keys. One HTML file and a folder of saved structures.
-
 ---
 
 ## Why I built it
 
-**[JAYNA — your words here. What pulled you to this problem? A couple of honest sentences
-is better than a paragraph. Something along the lines of: what you were reading about,
-what annoyed you about the tools that exist, or what you wanted to be able to see.]**
+I tried AlphaFold and found it kind of hard to use, so I wanted to make something more
+user friendly. I also wanted to really see the protein, and look around inside it. Mostly,
+I just wanted to make something cool.
 
-What I could see was that every structure viewer shows you a shape and a confidence
-colour, and then stops. None of them tell you whether the thing they just ranked for you
-would still be ranked that way if you had made slightly different choices while building
-the ranking. That gap is the whole point of this.
+A structure viewer usually gives you a shape and a confidence colour, and stops there. This
+one also ranks places to cut the protein, and tells you whether each one would still rank
+that way if the scoring had been set up slightly differently.
 
 ## What it does
 
@@ -105,7 +102,7 @@ with a difference array so that all five contact radii are accumulated in the sa
 the 240 runs are then cheap because they only re-weight precomputed terms. Measured on
 this machine: 29 ms for 147 residues, 78 ms for 765.
 
-## What it doesn't do
+## Limitations
 
 - **It does not fold the chimera.** It reads each protein's own predicted structure. A
   good cut means you probably won't wreck either half — not that the fusion folds, and not
@@ -154,28 +151,27 @@ data/*.txt        saved AlphaFold mmCIF structures
 
 3Dmol.js 2.5.5 for the structure view, with its mouse handling replaced — the default
 turned twice as fast vertically as horizontally and zoomed the opposite way from every map
-app. UniProt and AlphaFold DB for data, both CC BY 4.0. No framework, no bundler.
+app. UniProt and AlphaFold DB for data, both CC BY 4.0.
 
 ## What I'd do next
 
-**[JAYNA — yours. A few candidates from what's actually half-built, pick the ones you
-mean and cut the rest:**
+- **Fold the fused protein.** Right now this only scores where to cut. The next step is
+  running the joined sequence through a real folding model (Boltz-2) on a hosted GPU.
+- **Show the PAE between the two halves.** That's the model's error estimate for how they
+  sit relative to each other, and it's what you need to judge the fused shape.
+- **Fix the end-of-chain problem.** The bulk term is too weak, so a cut two residues from
+  the end can come out on top.
 
-- **hook the fusion up to a real folding model (Boltz-2 on a hosted GPU) and show the PAE
-  between the two halves, which is the number that actually answers "did this work"**
-- **fix the terminal-cut problem in the bulk term**
-- **let the user drag the five weights and watch the ranking move, so the uncertainty is
-  something you feel rather than read**
-- **host it properly so live search works on a phone]**
+## Fun Easter eggs
 
-## Honesty note
-
-I designed this, chose the scoring terms, decided what the uncertainty layer should
-measure, and wrote the explanations. I used AI tooling while building it, the way most
-people now do. I can explain any part of the method and defend the choices in it.
+- **The sci-fi alien look** came from the Jackbox game Push the Button.
+- **The stars are your protein.** Each speck is one position along the chain, brighter
+  where the model is more confident, scattered from a seed made of the accession so every
+  protein gets its own sky. Move your cursor near them.
 
 ## Licence and disclaimer
 
-**[JAYNA — pick a licence. MIT is the normal choice for something like this.]**
+The code is under the [MIT licence](LICENSE). The protein data comes from UniProt and
+AlphaFold DB and stays under CC BY 4.0.
 
 Not for medical decisions. Not a substitute for experimental structure determination.
