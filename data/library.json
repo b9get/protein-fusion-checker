@@ -1,0 +1,152 @@
+[
+ {
+  "acc": "P00698",
+  "chip": "Lysozyme",
+  "name": "Lysozyme C",
+  "org": "Chicken (Gallus gallus)",
+  "len": 147,
+  "also": "Lysozyme egg white chicken",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P35557",
+  "chip": "Glucokinase",
+  "name": "Hexokinase-4",
+  "org": "Human (Homo sapiens)",
+  "len": 465,
+  "also": "Glucokinase hexokinase",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P00918",
+  "chip": "Carbonic anhydrase",
+  "name": "Carbonic anhydrase 2",
+  "org": "Human (Homo sapiens)",
+  "len": 260,
+  "also": "Carbonic anhydrase carbonate dehydratase",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P04040",
+  "chip": "Catalase",
+  "name": "Catalase",
+  "org": "Human (Homo sapiens)",
+  "len": 527,
+  "also": "Catalase",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P07477",
+  "chip": "Trypsin",
+  "name": "Serine protease 1",
+  "org": "Human (Homo sapiens)",
+  "len": 247,
+  "also": "Trypsin protease digestive",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P08659",
+  "chip": "Luciferase",
+  "name": "Luciferin 4-monooxygenase",
+  "org": "Common eastern firefly (Photinus pyralis)",
+  "len": 550,
+  "also": "Luciferase firefly glow",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P11387",
+  "chip": "Topoisomerase",
+  "name": "DNA topoisomerase 1",
+  "org": "Human (Homo sapiens)",
+  "len": 765,
+  "also": "Topoisomerase dna",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P19367",
+  "chip": "Hexokinase",
+  "name": "Hexokinase-1",
+  "org": "Human (Homo sapiens)",
+  "len": 917,
+  "also": "Hexokinase 1 hexokinase",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P0DUB6",
+  "chip": "Amylase",
+  "name": "Alpha-amylase 1A",
+  "org": "Human (Homo sapiens)",
+  "len": 511,
+  "also": "Amylase starch saliva",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P00441",
+  "chip": "Superoxide dismutase",
+  "name": "Superoxide dismutase [Cu-Zn]",
+  "org": "Human (Homo sapiens)",
+  "len": 154,
+  "also": "Superoxide dismutase sod1",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P0DJD8",
+  "chip": "Pepsin",
+  "name": "Pepsin A-3",
+  "org": "Human (Homo sapiens)",
+  "len": 388,
+  "also": "Pepsin protease stomach",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P00325",
+  "chip": "Alcohol dehydrogenase",
+  "name": "Alcohol dehydrogenase 1B",
+  "org": "Human (Homo sapiens)",
+  "len": 375,
+  "also": "Alcohol dehydrogenase adh",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P06746",
+  "chip": "DNA polymerase beta",
+  "name": "DNA polymerase beta",
+  "org": "Human (Homo sapiens)",
+  "len": 335,
+  "also": "DNA polymerase beta",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P60484",
+  "chip": "PTEN",
+  "name": "Phosphatidylinositol 3,4,5-trisphosphate 3-phosphatase and dual-specificity protein phosphatase PTEN",
+  "org": "Human (Homo sapiens)",
+  "len": 403,
+  "also": "PTEN phosphatase",
+  "version": 6,
+  "saved": "28 December 2026"
+ },
+ {
+  "acc": "P42212",
+  "chip": "GFP",
+  "name": "Green fluorescent protein",
+  "org": "Water jellyfish (Aequorea victoria)",
+  "len": 238,
+  "also": "GFP green fluorescent protein jellyfish not an enzyme",
+  "version": 6,
+  "saved": "28 December 2026"
+ }
+]

@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protein confidence viewer</title>
+<meta name="claude:search" content="An interactive 3D protein viewer. Type or pick an enzyme, spin its AlphaFold predicted shape, and see how much of it the model is sure about, with a plain-language colour key and a linked sequence. One dark, minimal, sci-fi screen: the protein in the middle with its name centred above it, one large number, and the whole chain as a colour strip along the bottom edge. Similar to the AlphaFold Database viewer, made for non-specialists; also a pLDDT viewer or enzyme explorer.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@300;400;500;600&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+/* Dark instrument. One screen: the protein in the middle, its name centred directly
+   above it, one large number bottom left, the whole chain as a colour strip along the
+   bottom edge. Hairline frame and corner ticks, small letterspaced labels, mono
+   readouts; no glow, no chrome. Ground is her near-black 06070E; the greens are
+   lifted so they read as accents on it. Blue, light blue, yellow and orange belong to
+   confidence alone and are never used for anything else. */
+:root,:root[data-theme]{color-scheme:dark;
+--ground:#06070e;--panel:#0c1016;--ink:#f8f1ff;--paper:#f8f1ff;--lilac:#c9bfcf;
+--sage:#94a187;--green:#79b6a2;--soft:#8c9a94;--dim:#39464a;--line:#ffffff1c;--edge:#ffffff40;
+--gap:clamp(16px,2.6vw,36px);--lbl:.17em}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:var(--ground);color:var(--ink);font:400 12.5px/1.65 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;letter-spacing:.01em;-webkit-font-smoothing:antialiased}
+h1,h2,p{margin:0;font:inherit}
+button,input{font:inherit;letter-spacing:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+a{color:var(--green);text-underline-offset:3px}
+:focus-visible{outline:1px solid var(--green);outline-offset:3px}
+.hide{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.lbl{text-transform:uppercase;letter-spacing:var(--lbl);font-size:10.5px}
+
+#scene{position:fixed;inset:0;height:100dvh;background:var(--ground)}
+#dust{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.open #scene{right:400px}
+.open #big{font-size:clamp(64px,8vw,116px)}
+#stage{position:absolute;inset:96px 0 60px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+#stage.held{cursor:grabbing}
+#stage:focus-visible{outline:0}
+#stage:focus-visible #frame{outline:1px solid var(--green)}
+#gl{position:absolute;inset:0}
+#frame{position:absolute;inset:0 var(--gap);pointer-events:none;z-index:1;
+background:
+linear-gradient(var(--edge),var(--edge)) 0 0/20px 1px no-repeat,
+linear-gradient(var(--edge),var(--edge)) 0 0/1px 20px no-repeat,
+linear-gradient(var(--edge),var(--edge)) 100% 0/20px 1px no-repeat,
+linear-gradient(var(--edge),var(--edge)) 100% 0/1px 20px no-repeat,
+linear-gradient(var(--edge),var(--edge)) 0 100%/20px 1px no-repeat,
+linear-gradient(var(--edge),var(--edge)) 0 100%/1px 20px no-repeat,
+linear-gradient(var(--edge),var(--edge)) 100% 100%/20px 1px no-repeat,
+linear-gradient(var(--edge),var(--edge)) 100% 100%/1px 20px no-repeat}
+#msg{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;padding:24px;z-index:3}
+#msg p{max-width:38em}
+#msg button{min-height:44px;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+
+#top{position:absolute;z-index:5;left:50%;transform:translateX(-50%);top:calc(var(--gap) + 2px);width:min(640px,calc(100% - 2*var(--gap)));text-align:center;pointer-events:none}
+#top form,#top #org,#menu{pointer-events:auto}
+form{display:flex;align-items:center;justify-content:center;font-family:"Chakra Petch","JetBrains Mono",ui-monospace,monospace;font-size:clamp(23px,2.8vw,38px);line-height:1.15;letter-spacing:.015em}
+#q{width:calc(var(--n,10)*.62em + 6px);max-width:100%;height:46px;border:0;border-radius:0;background:none;padding:0;text-align:center;text-overflow:ellipsis;font-weight:500;appearance:none}
+#q:focus{outline:0;min-width:min(9em,100%);box-shadow:0 1px 0 var(--green)}
+#q::placeholder{color:var(--green);opacity:1}
+#more{width:40px;height:46px;flex:none;display:grid;place-items:center;color:var(--green)}
+#more::before{content:"";width:8px;height:8px;border:solid;border-width:0 1.5px 1.5px 0;transform:translateY(-3px) rotate(45deg)}
+#org{color:var(--soft);text-transform:uppercase;letter-spacing:var(--lbl);font-size:10.5px}
+#menu{position:absolute;z-index:6;left:50%;transform:translateX(-50%);top:78px;width:min(420px,calc(100vw - 2*var(--gap)));max-height:calc(100dvh - 150px);overflow-y:auto;background:var(--panel);border:1px solid var(--line);padding:6px 0;text-align:left}
+#menu button{display:block;width:100%;min-height:42px;padding:9px 14px}
+#menu button:hover,#menu button:focus-visible,#chips [aria-pressed=true]{background:#ffffff12;box-shadow:inset 2px 0 0 var(--green);outline:0}
+#menu b{display:block;font-weight:500}
+#menu span{display:block;color:var(--soft)}
+#menu p{padding:9px 14px;color:var(--soft)}
+
+nav{position:absolute;z-index:5;right:var(--gap);top:calc(var(--gap) + 10px);display:flex;gap:clamp(16px,1.8vw,26px)}
+nav button{min-height:44px;margin-top:-10px;text-transform:uppercase;letter-spacing:var(--lbl);font-size:10.5px;color:var(--soft)}
+nav button:hover,nav [aria-expanded=true]{color:var(--green);box-shadow:inset 0 -1px 0 var(--green)}
+
+#big{position:absolute;z-index:2;left:calc(var(--gap) + 10px);bottom:72px;pointer-events:none;font-family:"Chakra Petch","JetBrains Mono",ui-monospace,monospace;font-size:clamp(84px,14vw,190px);line-height:.84;color:var(--green);display:flex;align-items:flex-end}
+#pct{font-weight:200;letter-spacing:-.04em}
+#big span{font-size:10.5px;line-height:1;color:var(--soft);text-transform:uppercase;letter-spacing:var(--lbl);margin:0 0 .72em 1.6em}
+#bands{background:var(--ground);position:absolute;z-index:2;right:var(--gap);bottom:72px}
+#bands button{display:grid;grid-template-columns:10px 10em 3.4em;gap:12px;align-items:center;min-height:30px;width:100%;text-transform:uppercase;letter-spacing:.1em;font-size:10.5px}
+#bands i{width:10px;height:10px;box-shadow:0 0 0 1px #ffffff55}
+#bands b{font-weight:400}
+#bands em{font-style:normal;text-align:right;color:var(--ink)}
+#bands button:hover b,#bands [aria-pressed=true] b{color:var(--green)}
+#bands.dim button:not([aria-pressed=true]){color:var(--dim)}
+#bands.dim button:not([aria-pressed=true]) em{color:var(--dim)}
+#bands.dim button:not([aria-pressed=true]) i{background:none!important}
+#ctl{position:absolute;z-index:3;left:50%;transform:translateX(-50%);bottom:54px;display:flex;flex-direction:column;align-items:center;color:var(--soft)}
+#ctl div,#tip{background:var(--ground)}
+#ctl div{display:flex}
+#ctl button{min-width:44px;min-height:40px;padding:0 10px;text-align:center;text-transform:uppercase;letter-spacing:var(--lbl);font-size:10.5px}
+#ctl button:hover{color:var(--green)}
+#ctl .z{font-size:17px;letter-spacing:0}
+#tip{white-space:nowrap;color:#6b7a76;text-transform:uppercase;letter-spacing:var(--lbl);font-size:10.5px}
+#strip{position:absolute;left:0;bottom:0;width:100%;height:48px;cursor:ew-resize;touch-action:none;border-top:1px solid var(--line)}
+
+aside{position:fixed;z-index:7;top:0;right:0;bottom:0;width:400px;background:var(--panel);border-left:1px solid var(--line);color:var(--ink);padding:var(--gap) 28px;overflow-y:auto}
+aside h2{font-family:"Chakra Petch","JetBrains Mono",ui-monospace,monospace;font-size:19px;font-weight:600;line-height:1.3;margin-bottom:16px;padding-right:60px}
+aside h3{font:inherit;text-transform:uppercase;letter-spacing:var(--lbl);font-size:10.5px;color:var(--green);margin:24px 0 6px}
+aside p{color:var(--lilac)}
+aside p+p{margin-top:10px}
+#shut{position:absolute;right:20px;top:calc(var(--gap) - 10px);width:44px;height:44px;text-align:center;font-size:19px;color:var(--soft)}
+#shut:hover{color:var(--ink)}
+aside a{color:var(--green)}aside :focus-visible{outline-color:var(--green)}
+#seq{display:flex;flex-wrap:wrap;gap:10px 12px;padding:3px}
+#seq div{position:relative;padding-top:18px;display:flex}
+#seq div::before{content:attr(data-n);position:absolute;top:0;left:0;line-height:1;color:var(--soft);font-size:10.5px}
+#seq span{width:15px;height:25px;line-height:20px;text-align:center;cursor:pointer;border-bottom:5px solid;background-color:#ffffff10;color:var(--ink)}
+#seq .b0{border-color:#0053d6}#seq .b1{border-color:#65cbf3}#seq .b2{border-color:#ffdb13}#seq .b3{border-color:#ff7d45}
+#seq.dim span:not(.on){opacity:.28}
+#seq .sel{background-color:var(--paper);color:#06070e;opacity:1!important}
+#gaps{display:flex;flex-wrap:wrap;gap:0 18px;align-items:center;margin-bottom:16px}
+#gaps p{width:100%}
+#gaps button{min-height:44px;color:var(--green);text-decoration:underline;text-underline-offset:4px}
+#pair{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;margin-bottom:6px}
+#pair b{font-weight:500}
+#pair button{min-height:40px;color:var(--green);text-decoration:underline;text-underline-offset:4px}
+#fsearch{margin-bottom:6px}
+#fq{width:100%;height:42px;border:0;border-bottom:1px solid var(--line);background:none;padding:0 2px;color:var(--ink)}
+#fq:focus{outline:0;border-bottom-color:var(--green)}
+#fq::placeholder{color:var(--soft);opacity:1}
+#fhits button,#flist button{display:block;width:100%;text-align:left}
+#fhits button{min-height:40px;padding:8px 2px;border-bottom:1px solid var(--line)}
+#fhits button:hover,#fhits button:focus-visible{background:#ffffff12;box-shadow:inset 2px 0 0 var(--green);outline:0}
+#fhits em{font-style:normal;color:var(--soft)}
+#fstat{color:var(--soft);text-transform:uppercase;letter-spacing:var(--lbl);font-size:10.5px;margin:18px 0 2px}
+#flist{list-style:none;margin:0 0 4px;padding:0}
+#flist li{border-bottom:1px solid var(--line)}
+#flist button{padding:11px 2px}
+#flist button:hover,#flist [aria-pressed=true]{background:#ffffff10;outline:0}
+#flist [aria-pressed=true]{box-shadow:inset 2px 0 0 var(--green)}
+#flist .r{display:flex;align-items:baseline;gap:10px}
+#flist b{font-weight:500;flex:1}
+#flist .s{font-family:"Chakra Petch","JetBrains Mono",ui-monospace,monospace;font-size:20px;font-weight:300;letter-spacing:-.01em;color:var(--green)}
+#flist .bar{position:relative;height:6px;margin:8px 0 5px;background:#ffffff14}
+#flist .bar u{position:absolute;top:0;bottom:0;background:var(--green);opacity:.75}
+#flist .bar i{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--paper)}
+#flist small{display:block;font-size:inherit;color:var(--soft)}
+
+@media(max-width:820px){
+#top{width:calc(100% - 2*var(--gap))}
+nav{top:calc(var(--gap) + 96px);left:var(--gap);right:auto;gap:20px}
+#stage{inset:168px 0 190px}
+#frame{inset:0 12px}
+.open #scene{right:0}.open #stage{inset:150px 0 58dvh}.open #ctl{display:none}
+#big{left:var(--gap);bottom:64px}#bands{bottom:60px}#bands button{grid-template-columns:10px 7.6em 3em;gap:8px;letter-spacing:.06em}
+#big span{position:absolute;left:.4em;bottom:100%;margin:0 0 10px}
+#ctl{bottom:186px}
+#strip{height:44px}
+aside{top:auto;left:0;width:auto;height:58dvh;padding:22px 16px;border-left:0;border-top:1px solid var(--line)}
+#shut{top:10px;right:8px}
+}
+@media(max-height:620px){#big{font-size:84px}#stage{inset:86px 0 50px}#ctl{bottom:54px}}
+</style>
+</head>
+<body>
+<div id="scene">
+  <h1 class="hide">Protein confidence viewer</h1>
+  <canvas id="dust" aria-hidden="true"></canvas>
+  <div id="stage" tabindex="0" role="application" aria-label="3D shape. Drag or use the arrow keys to turn it, plus and minus to zoom, 0 to reset."><div id="gl"></div><div id="frame" aria-hidden="true"></div><div id="msg" role="status"><p>Loading</p></div></div>
+  <div id="top">
+    <form id="form" role="search">
+      <input id="q" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Protein. Type a name to search" placeholder="Type a name">
+      <button id="more" type="button" aria-label="Choose a protein" aria-expanded="false"></button>
+    </form>
+    <p id="org"></p>
+    <div id="menu" hidden>
+      <div id="hits" aria-live="polite" hidden></div>
+      <div id="chips" role="group" aria-label="Example proteins"></div>
+      <p id="mode" hidden></p>
+    </div>
+  </div>
+  <nav><button data-p="fuse" aria-expanded="false">Fuse</button><button data-p="letters" aria-expanded="false">Letters</button><button data-p="about" aria-expanded="false">About</button></nav>
+  <p id="big" hidden><b id="pct"></b><span>sure</span></p>
+  <div id="bands"></div>
+  <div id="ctl"><p id="tip" hidden></p><div><button id="zout" class="z" aria-label="Zoom out">−</button><button id="reset">Reset</button><button id="zin" class="z" aria-label="Zoom in">+</button></div></div>
+  <canvas id="strip" role="img"></canvas>
+  <p id="pick" class="hide" aria-live="polite"></p>
+</div>
+
+<aside id="panel" hidden>
+  <button id="shut" aria-label="Close">×</button>
+  <div id="p-letters" hidden>
+    <h2>One letter per amino acid</h2>
+    <div id="gaps"></div>
+    <div id="seq" tabindex="0" role="application" aria-label="Protein sequence. Arrow keys move between amino acids."></div>
+  </div>
+  <div id="p-fuse" hidden>
+    <h2>Where to cut it</h2>
+    <p id="pair"><b id="fa"></b><button id="fb" type="button">Add a second protein</button></p>
+    <div id="fsearch" hidden>
+      <input id="fq" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search for the second protein" placeholder="Type a name">
+      <div id="fhits" aria-live="polite"></div>
+    </div>
+    <p id="fstat" aria-live="polite"></p>
+    <ol id="flist"></ol>
+    <h3>What this is</h3>
+    <p>To fuse two proteins you cut each one and join the pieces. Cut in the wrong place and you tear a folded core apart. This walks every position in the chain and scores it on five things: how many close contacts the cut would sever, how floppy the spot is, how exposed it is, whether it sits inside a helix or sheet, and whether both pieces stay big enough to fold.</p>
+    <h3>Why each one has a range</h3>
+    <p>Those five things have no agreed exchange rate, and the distance that counts as a contact is a judgement call. So the whole ranking is run <b id="fruns">many</b> times with the weights, the contact distance, the window width and the model’s own confidence all shuffled. The range is where the score landed in the middle 80% of runs, and the percentage is how often that spot came out in the best three. A narrow range that holds its rank is a real answer. A wide one that moves is the method talking, not the protein.</p>
+    <p>The score is a comparison inside one chain, not a measurement. A 90 here does not mean the same as a 90 in another protein.</p>
+    <h3>What it is not</h3>
+    <p>This reads the shape of each protein on its own. It does not fold the fusion. A good cut means you probably will not wreck either half, not that the chimera works. That needs a real prediction on a GPU, and this page has none.</p>
+  </div>
+  <div id="p-about" hidden>
+    <h2>How sure is the AI?</h2>
+    <p>This shape was predicted, not measured. The big number is how much of it the model rates 70 or higher out of 100. The score is called pLDDT.</p>
+    <div id="meaning"></div>
+    <h3>The specks behind it</h3>
+    <p>They are the chain, read along its length: brighter where the model is sure, dimmer where it is guessing, and a different sky for every protein. Run the pointer across them and they wake, reach back and drift apart. Nothing moves on its own.</p>
+    <h3>Moving around</h3>
+    <p>Drag to turn. Scroll or pinch to zoom. Double tap a spot to go to it, or empty space to come back. Slide with two fingers, or hold Shift and drag. Run along the bottom strip to travel down the chain.</p>
+    <h3>What it leaves out</h3>
+    <p>Whether two distant parts sit correctly relative to each other. That is a separate score, PAE.</p>
+    <p>Low scores are not always failures. Many of those parts are floppy in real life. Metals, helper molecules and partner proteins are not shown.</p>
+    <h3>Sources</h3>
+    <p id="src"></p>
+    <p>AlphaFold Protein Structure Database, Google DeepMind and EMBL-EBI, CC BY 4.0. UniProt, CC BY 4.0. 3Dmol.js. Not for medical decisions.</p>
+  </div>
+</aside>
+
+<script src="https://cdn.jsdelivr.net/npm/3dmol@2.5.5/build/3Dmol-min.js"></script>
+<script>
+{
+// ---------- data sources ----------
+// Live: UniProt search + AlphaFold DB. Where the host page blocks outside
+// requests, fall back to the real AlphaFold files saved in data/.
+const UNIPROT='https://rest.uniprot.org/uniprotkb/', AFDB='https://alphafold.ebi.ac.uk/api/prediction/';
+const EXAMPLES=[['Lysozyme','P00698'],['Hexokinase','P19367'],['Carbonic anhydrase','P00918'],['Catalase','P04040'],['Trypsin','P07477'],['Luciferase','P08659'],['Topoisomerase','P11387']];
+const BANDS=[
+ {min:90,c:'#0053d6',t:'Very sure',d:'90 and up. Even the fine detail is probably right.'},
+ {min:70,c:'#65cbf3',t:'Sure',d:'70 to 90. The path of the chain is probably right.'},
+ {min:50,c:'#ffdb13',t:'Unsure',d:'50 to 70. Treat this part as a rough sketch.'},
+ {min:-1,c:'#ff7d45',t:'Guessing',d:'Below 50. Often a floppy part with no fixed shape.'}];
+const AA={ALA:['A','alanine'],ARG:['R','arginine'],ASN:['N','asparagine'],ASP:['D','aspartate'],CYS:['C','cysteine'],GLN:['Q','glutamine'],GLU:['E','glutamate'],GLY:['G','glycine'],HIS:['H','histidine'],ILE:['I','isoleucine'],LEU:['L','leucine'],LYS:['K','lysine'],MET:['M','methionine'],PHE:['F','phenylalanine'],PRO:['P','proline'],SER:['S','serine'],THR:['T','threonine'],TRP:['W','tryptophan'],TYR:['Y','tyrosine'],VAL:['V','valine'],SEC:['U','selenocysteine']};
+const $=i=>document.getElementById(i);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const band=v=>BANDS.findIndex(b=>v>=b.min);
+
+let named='', wait=0, live=false, library=[], viewer=null, prot=null, sel=-1, focusBand=-1, loadNo=0, searchNo=0;
+
+class Oops extends Error{}
+async function get(url,kind,ms=25000){
+  const c=new AbortController(), t=setTimeout(()=>c.abort(),ms);
+  try{
+    const r=await fetch(url,{signal:c.signal});
+    if(r.status===404||r.status===400)throw new Oops('missing');
+    if(r.status===429)throw new Oops('The database is busy right now. Wait a minute and try again.');
+    if(!r.ok)throw new Oops(`The database answered with an error (${r.status}). Try again shortly.`);
+    return await r[kind]();
+  }catch(e){
+    if(e instanceof Oops)throw e;
+    throw new Oops(c.signal.aborted?'The database took too long to answer. Try again.':'Couldn’t reach the database. Check your connection and try again.');
+  }finally{clearTimeout(t)}
+}
+
+// ---------- search ----------
+const FIELDS='&fields=accession,protein_name,organism_name,length&format=json&size=12';
+const uni=q=>get(UNIPROT+'search?query='+encodeURIComponent(q)+FIELDS,'json').then(j=>j.results.map(tidy));
+const tidy=r=>{const d=r.proteinDescription||{},o=r.organism||{};
+  return{acc:r.primaryAccession,name:(d.recommendedName||d.submissionNames?.[0])?.fullName?.value||r.primaryAccession,
+    org:o.commonName?`${o.commonName} (${o.scientificName})`:o.scientificName||'',len:r.sequence?.length||0}};
+const ACC=/^([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2})$/i;
+async function find(text){
+  const words=text.replace(/[^\p{L}\p{N}\s'-]/gu,' ').replace(/\b(AND|OR|NOT)\b/g,' ').trim();
+  if(!words)return[];
+  if(!live){
+    const w=words.toLowerCase().split(/\s+/);
+    return library.filter(p=>w.every(x=>`${p.name} ${p.org} ${p.also||''} ${p.acc}`.toLowerCase().includes(x)));
+  }
+  if(ACC.test(words))return uni('accession:'+words.toUpperCase());
+  const n=`protein_name:(${words}) AND reviewed:true`;
+  // Human versions first, since those are what most people mean, then everything else.
+  const [human,all]=await Promise.all([uni(n+' AND organism_id:9606'),uni(n)]);
+  let out=[...human.slice(0,5),...all];
+  if(!out.length)out=await uni(`(${words}) AND reviewed:true`);
+  if(!out.length)out=await uni(`(${words})`);
+  return [...new Map(out.map(p=>[p.acc,p])).values()].slice(0,12);
+}
+async function search(){
+  const text=$('q').value.trim(), no=++searchNo, box=$('hits');
+  $('chips').hidden=!!text; box.hidden=!text; if(!text)return;
+  if(!box.querySelector('button'))box.replaceChildren(el('p','Searching'));
+  try{
+    await ready;
+    const r=await find(text); if(no!==searchNo)return;
+    if(!r.length){box.replaceChildren(el('p',live?`Nothing found for “${text}”. Check the spelling, or try a broader name.`:`“${text}” isn’t in this preview.`));return}
+    box.replaceChildren(...r.map(p=>{const b=el('button');b.type='button';b.append(el('b',p.name),el('span',[p.org,p.len?`${p.len} long`:'',p.acc].filter(Boolean).join(' · ')));b.onclick=()=>open(p.acc,p);return b}));
+  }catch(e){if(no===searchNo)box.replaceChildren(el('p',e.message==='missing'?'The search didn’t understand that. Try a simpler name.':e.message))}
+}
+
+// ---------- structure ----------
+// Reads one row per amino acid (its CA atom) from an mmCIF file; AlphaFold
+// stores pLDDT in the B-factor column.
+function residues(cif){
+  const cols=[],out=[];
+  for(const line of cif.split('\n')){
+    if(line.startsWith('_atom_site.'))cols.push(line.trim().slice(11));
+    else if(cols.length&&line.startsWith('ATOM')){
+      const f=line.trim().split(/\s+/),g=n=>f[cols.indexOf(n)];
+      if(g('label_atom_id')==='CA')out.push({n:+g('auth_seq_id'),aa:g('label_comp_id'),p:+g('B_iso_or_equiv'),
+        x:+g('Cartn_x'),y:+g('Cartn_y'),z:+g('Cartn_z')});
+    }
+  }
+  return out;
+}
+async function fetchStructure(acc){
+  const saved=library.find(p=>p.acc===acc);
+  if(!live){
+    if(!saved)throw new Oops('This protein isn’t saved in this preview.');
+    return{cif:await get(`data/${acc}.txt`,'text',60000),version:saved.version,info:saved};
+  }
+  let list;
+  try{list=await get(AFDB+acc,'json')}
+  catch(e){if(e.message==='missing')throw new Oops('AlphaFold has no saved prediction for this one. That is common for virus proteins and very long chains. Try another match.');throw e}
+  // Prefer the full-length AlphaFold model. Some proteins (mostly viral) only have
+  // models of separate pieces, made by other groups; take the longest and say so.
+  const own=list.filter(x=>x.uniprotAccession===acc),span=x=>(x.uniprotEnd??x.sequenceEnd)-(x.uniprotStart??x.sequenceStart);
+  const whole=own.find(x=>(x.modelEntityId||x.entryId)===`AF-${acc}-F1`),m=whole||own.sort((a,b)=>span(b)-span(a))[0];
+  if(!m?.cifUrl)throw new Oops('AlphaFold has no saved prediction for this one. Try another match.');
+  return{cif:await get(m.cifUrl,'text',60000),version:m.latestVersion,piece:whole?'':`Only positions ${m.uniprotStart??m.sequenceStart} to ${m.uniprotEnd??m.sequenceEnd} have been predicted`,
+    info:{name:m.uniprotDescription,org:m.organismScientificName}};
+}
+function say(text,retry){
+  const m=$('msg');m.hidden=!text;m.className=retry?'bad':'';if(!text)return;
+  m.replaceChildren(el('p',text));
+  if(retry&&retry!==true){const b=el('button','Try again');b.onclick=retry;m.append(b)}
+}
+function blank(){
+  prot=null;sel=-1;focusBand=-1;$('big').hidden=true;$('bands').className='';
+  for(const i of['bands','seq','gaps','pick','src'])$(i).replaceChildren();strip();
+  $('seq').className='';$('fa').textContent='First protein';
+  if(viewer){viewer.removeAllLabels();viewer.removeAllShapes();viewer.removeAllModels();viewer.render()}
+}
+async function open(acc,info){
+  const no=++loadNo; blank();
+  const common=EXAMPLES.find(e=>e[1]===acc)?.[0]||library.find(p=>p.acc===acc)?.chip;
+  named=common||info?.name||acc; menu(false); $('org').textContent=info?.org||'';
+  for(const b of $('chips').children){b.setAttribute('aria-pressed',b.dataset.acc===acc);}
+  say('Loading');
+  try{
+    const s=await fetchStructure(acc); if(no!==loadNo)return;
+    const res=residues(s.cif); if(!res.length)throw new Oops('The structure file came back in a form this page can’t read.');
+    const i={...s.info,...info};
+    prot={acc,name:common||i.name||acc,res};
+    named=prot.name;showName();
+    $('org').textContent=[(i.org||'').replace(/ \(.*/,''),`${res.length} amino acids`].filter(Boolean).join(', ')+(s.piece?`. ${s.piece}`:'');
+    $('fa').textContent=prot.name;
+    const src=$('src'),a=el('a',`${acc} on AlphaFold DB`),u=el('a','its UniProt page');
+    a.href='https://alphafold.ebi.ac.uk/entry/'+acc;u.href='https://www.uniprot.org/uniprotkb/'+acc;
+    src.replaceChildren('Showing ',a,s.version?` (version ${s.version})`:'',', described on ',u,'.');
+    if(location.hash.slice(1)!==acc)try{history.replaceState(null,'','#'+acc)}catch{}
+    readout(); letters(); cut.reset(); strip(); dust.build();
+     await new Promise(r=>setTimeout(r,30)); if(no!==loadNo)return;
+    try{draw(s.cif);say('')}
+    catch(e){console.error(e);say('Your browser couldn’t draw the 3D view. The scores and letters still work.',true)}
+  }catch(e){
+    if(no!==loadNo)return; if(!(e instanceof Oops))console.error(e);
+    say(e instanceof Oops?e.message:'Something went wrong opening this protein.',()=>open(acc,info));
+  }
+}
+
+// ---------- confidence ----------
+function readout(){
+  const r=prot.res,n=r.length,count=[0,0,0,0]; r.forEach(x=>count[band(x.p)]++);
+  const sure=(count[0]+count[1])/n*100, pc=v=>v>0&&v<1?'<1%':v>99&&v<100?'>99%':Math.round(v)+'%';
+  $('big').hidden=false;$('pct').textContent=pc(sure);
+  $('strip').setAttribute('aria-label',BANDS.map((b,i)=>`${b.t} ${pc(count[i]/n*100)}`).join(', '));
+  $('bands').replaceChildren(...BANDS.map((b,i)=>{
+    const e=el('button'),sw=el('i');sw.style.background=b.c;e.type='button';e.setAttribute('aria-pressed','false');
+    e.append(sw,el('b',b.t),el('em',pc(count[i]/n*100)));
+    e.onclick=()=>{focusBand=focusBand===i?-1:i;[...$('bands').children].forEach((x,j)=>x.setAttribute('aria-pressed',j===focusBand));
+      strip();$('bands').classList.toggle('dim',focusBand>=0);$('seq').classList.toggle('dim',focusBand>=0);spans.forEach((s,j)=>s.classList.toggle('on',band(prot.res[j].p)===focusBand));paint()};
+    return e}));
+}
+let spans=[];
+function letters(){
+  const box=$('seq'),frag=document.createDocumentFragment();spans=[];let g;
+  prot.res.forEach((x,i)=>{
+    if(i%10===0){g=el('div');g.dataset.n=x.n;frag.append(g)}
+    const s=el('span',AA[x.aa]?.[0]||'X','b'+band(x.p));s.dataset.i=i;spans.push(s);g.append(s)});
+  box.replaceChildren(frag);
+  // Longest stretches scoring under 70
+  const runs=[];let a=-1;
+  prot.res.forEach((x,i)=>{if(x.p<70){if(a<0)a=i}if(a>=0&&(x.p>=70||i===prot.res.length-1)){runs.push([a,x.p<70?i:i-1]);a=-1}});
+  const top=runs.filter(r=>r[1]-r[0]>=4).sort((p,q)=>q[1]-q[0]-p[1]+p[0]).slice(0,3);
+  if(top.length)$('gaps').append(el('p','Least sure'),...top.map(([p,q])=>{
+    const b=el('button',`${prot.res[p].n} to ${prot.res[q].n}`);b.type='button';b.onclick=()=>{pick(p+((q-p)>>1),true);zoomTo(prot.res[p].n,prot.res[q].n)};return b}));
+}
+
+// ---------- 3D ----------
+const css=v=>{const c=document.createElement('canvas').getContext('2d'),p=el('i');p.style.color=`var(${v})`;document.body.append(p);c.fillStyle=getComputedStyle(p).color;p.remove();return c.fillStyle};
+// The whole chain as one line of colour, start to end.
+function strip(){
+  const c=$('strip'),d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight,x=c.getContext('2d');
+  c.width=w*d;c.height=h*d;if(!prot)return;x.scale(d,d);
+  const n=prot.res.length,line=css('--dim');
+  prot.res.forEach((r,i)=>{const b=band(r.p);x.fillStyle=focusBand<0||b===focusBand?BANDS[b].c:line;const a=Math.floor(i/n*w*d)/d;x.fillRect(a,10,Math.ceil((i+1)/n*w*d)/d-a,h-10)});
+  // The places worth cutting, as notches on the chain
+  for(const k of prot.cuts||[]){x.fillStyle=css('--green');x.fillRect(Math.min(w-2,k/n*w),h-16,2,16)}
+  if(sel>=0){x.fillStyle=css('--ink');x.fillRect(Math.min(w-3,sel/n*w),0,3,h)}
+}
+function draw(cif){
+  if(!window.$3Dmol)throw Error('3Dmol did not load');
+  if(!viewer){viewer=$3Dmol.createViewer($('gl'),{backgroundColor:css('--ground'),backgroundAlpha:0,antialias:true});if(!viewer)throw Error('no WebGL')}
+  viewer.resize();
+  viewer.addModel(cif,'cif');
+  paint();fit();
+  move.intro();
+}
+const calm=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
+function fit(){viewer.setView([0,0,0,0,0,0,0,1]);viewer.zoomTo();viewer.zoom(innerWidth<600?.86:1.1);move.home(viewer.getView())}
+function paint(){
+  if(!viewer||!prot)return;
+  const grey=css('--dim');
+  viewer.removeAllLabels();viewer.removeAllShapes();
+  viewer.setStyle({},{cartoon:{colorfunc:a=>{const b=band(a.b);return focusBand<0||b===focusBand?BANDS[b].c:grey}}});
+  if(sel>=0)viewer.addStyle({resi:prot.res[sel].n},{stick:{radius:.25,color:BANDS[band(prot.res[sel].p)].c}});
+  mark();viewer.render();
+}
+function mark(){
+  if(!viewer)return;viewer.removeAllLabels();viewer.removeAllShapes();if(sel<0)return;
+  const r=prot.res[sel],ca=viewer.selectedAtoms({resi:r.n,atom:'CA'})[0];if(!ca)return;
+  viewer.addSphere({center:{x:ca.x,y:ca.y,z:ca.z},radius:1.5,color:css('--ink'),opacity:.55});
+  viewer.addLabel(`${AA[r.aa]?.[1]||r.aa} ${r.n}: ${Math.round(r.p)}/100`,{position:{x:ca.x,y:ca.y,z:ca.z},backgroundColor:'#06070e',fontColor:'#ffffff',fontSize:14,backgroundOpacity:.9,screenOffset:{x:12,y:-12}});
+}
+function zoomTo(a,b){if(viewer)move.show(viewer.selectedAtoms({resi:`${Math.max(prot.res[0].n,a-6)}-${b+6}`,atom:'CA'}))}
+function pick(i,scroll,light){
+  spans[sel]?.classList.remove('sel');sel=i;const r=prot.res[i],s=spans[i];s.classList.add('sel');
+  if(scroll&&!$('panel').hidden)s.scrollIntoView({block:'nearest'});
+  if(light){strip();mark();viewer?.render();return}
+  const name=AA[r.aa]?.[1]||r.aa;
+  $('pick').textContent=`Position ${r.n} is ${name}. Confidence ${Math.round(r.p)} out of 100: ${BANDS[band(r.p)].t.toLowerCase()}.`;
+  strip();paint();
+}
+
+// ---------- where to cut ----------
+// Fusing two proteins means cutting each one and joining the pieces. This walks every
+// position in a chain and scores it on five things read off the predicted structure,
+// then re-runs the whole ranking a few hundred times with the weights, the contact
+// distance, the window width and the model's own confidence all shuffled. Each
+// candidate therefore carries a range and a rank stability instead of one invented
+// number. It never folds the fusion: there is no GPU behind this page.
+const cut=(()=>{
+  const RUNS=240, TOP=3, SEED=7, SEP=8, SHOW=8, RADII=[7,8,9,10,11], WINS=[3,5,7];
+  const NOM=[.34,.22,.18,.16,.10]; // sever, flex, exposure, regular structure, bulk
+  const rng=s=>()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+  const gauss=r=>Math.sqrt(-2*Math.log(1-r()))*Math.cos(2*Math.PI*r());
+  const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+  const pct=(sorted,q)=>{const i=(sorted.length-1)*q,lo=Math.floor(i);return sorted[lo]+(sorted[Math.min(sorted.length-1,lo+1)]-sorted[lo])*(i-lo)};
+
+  // One pass over every pair of amino acids: contacts severed by a cut at each
+  // position (as a difference array, five contact distances at once), how crowded
+  // each position is, and whether it sits in a helix or a sheet.
+  function geometry(res){
+    const n=res.length, far=RADII[RADII.length-1], far2=far*far, r2=RADII.map(r=>r*r);
+    const X=new Float64Array(n),Y=new Float64Array(n),Z=new Float64Array(n),p=new Float32Array(n);
+    res.forEach((r,i)=>{X[i]=r.x;Y[i]=r.y;Z[i]=r.z;p[i]=r.p});
+    const diff=RADII.map(()=>new Float32Array(n+1)), open=new Float32Array(n), reg=new Float32Array(n);
+    for(let i=0;i<n;i++)for(let j=i+5;j<n;j++){
+      const dx=X[i]-X[j],dy=Y[i]-Y[j],dz=Z[i]-Z[j],q=dx*dx+dy*dy+dz*dz;
+      if(q>far2)continue;
+      if(q<=100){open[i]++;open[j]++}
+      for(let t=0;t<RADII.length;t++)if(q<=r2[t]){diff[t][i]++;diff[t][j]--}
+    }
+    const sev=diff.map(d=>{const a=new Float32Array(n);let run=0;for(let k=0;k<n;k++){run+=d[k];a[k]=run}return a});
+    const span=(i,j)=>Math.hypot(X[i]-X[j],Y[i]-Y[j],Z[i]-Z[j]);
+    const raw=new Float32Array(n);
+    for(let i=0;i+3<n;i++){
+      const a=span(i,i+2),b=span(i,i+3);
+      if((b>4.5&&b<6.0&&a>5.0&&a<6.1)||(b>9.0&&b<11.5&&a>6.3))for(let k=i;k<=i+3;k++)raw[k]=1;
+    }
+    for(let k=0;k<n;k++){let t=0,c=0;for(let j=Math.max(0,k-2);j<=Math.min(n-1,k+2);j++){t+=raw[j];c++}reg[k]=t/c}
+    const q90=a=>{const s=Float32Array.from(a).sort();return Math.max(1,pct(s,.9))};
+    return{n,p,sev,open,reg,res,sevN:sev.map(q90),openN:q90(open),
+      pj:new Float32Array(n),pre:new Float64Array(n+1)};
+  }
+
+  // One scoring of the whole chain, under one draw of the arbitrary choices.
+  function once(g,par){
+    const n=g.n,sev=g.sev[par.rad],sn=g.sevN[par.rad],w=par.w,W=par.win,p=g.pj,pre=g.pre;
+    for(let i=0;i<n;i++)p[i]=clamp(g.p[i]+par.z[i]*(100-g.p[i])/5,0,100);
+    pre[0]=0;for(let i=0;i<n;i++)pre[i+1]=pre[i]+p[i];
+    const out=new Float32Array(n);
+    for(let k=0;k<n;k++){
+      const a=Math.max(0,k-W),b=Math.min(n-1,k+W),m=(pre[b+1]-pre[a])/(b-a+1);
+      // A good cut is floppy but not unknown: loops score around 70, cores and
+      // pure guesswork both score badly.
+      const flex=m<=70?Math.max(0,(m-25)/45):Math.max(0,1-(m-70)*.9/30);
+      out[k]=100*(w[0]*(1-Math.min(1,sev[k]/sn))+w[1]*flex+w[2]*(1-Math.min(1,g.open[k]/g.openN))
+        +w[3]*(1-g.reg[k])+w[4]*Math.min(1,Math.min(k+1,n-1-k)/35));
+    }
+    return out;
+  }
+  // Highest positions, keeping them apart: neighbouring positions in one loop are
+  // the same answer, not ten answers.
+  function peaks(v,count,n){
+    const order=Array.from({length:n},(_,i)=>i).sort((a,b)=>v[b]-v[a]),out=[];
+    for(const i of order){if(out.length>=count)break;if(out.every(j=>Math.abs(i-j)>=SEP))out.push(i)}
+    return out;
+  }
+  function analyse(res){
+    const g=geometry(res),n=g.n,r=rng(SEED),runs=[],draws=[];
+    for(let s=0;s<RUNS;s++){
+      const w=NOM.map(v=>v*Math.exp(gauss(r)*.4)),t=w.reduce((a,b)=>a+b,0);
+      const z=new Float32Array(n);for(let i=0;i<n;i++)z[i]=gauss(r);
+      const par={w:w.map(v=>v/t),rad:Math.floor(r()*RADII.length),win:WINS[Math.floor(r()*WINS.length)],z};
+      draws.push(par);runs.push(once(g,par));
+    }
+    const mean=new Float32Array(n);
+    for(const s of runs)for(let k=0;k<n;k++)mean[k]+=s[k]/RUNS;
+    const cands=peaks(mean,SHOW+6,n);
+    // How often this spot is still in the best three. A neighbour a few places along is
+    // the same cut, so it counts: the question is whether the spot holds its rank,
+    // not whether one exact position does.
+    const tops=runs.map(s=>peaks(s,TOP,n));
+    const of=k=>{const s=Float32Array.from(runs,v=>v[k]).sort();
+      return{k,n:res[k].n,aa:res[k].aa,lo:pct(s,.1),mid:pct(s,.5),hi:pct(s,.9),
+        stab:tops.filter(t=>t.some(i=>Math.abs(i-k)<=SEP/2)).length/RUNS}};
+    return{g,res,runs,mean,cands,list:cands.map(of).sort((u,v)=>v.mid-u.mid)};
+  }
+  // Two proteins: the same preferences applied to both halves, run by run, so the
+  // pair's uncertainty keeps whatever the two sides have in common.
+  function pairs(a,b){
+    const A=a.cands.slice(0,12),B=b.cands.slice(0,12),grid=[];
+    for(const i of A)for(const j of B)grid.push([i,j]);
+    const val=(s,[i,j])=>(a.runs[s][i]+b.runs[s][j])/2;
+    const hits=new Map();
+    for(let s=0;s<RUNS;s++){
+      const top=grid.map((p,x)=>[x,val(s,p)]).sort((u,v)=>v[1]-u[1]).slice(0,TOP);
+      for(const [x] of top)hits.set(x,(hits.get(x)||0)+1);
+    }
+    return grid.map(([i,j],x)=>{
+      const s=Float32Array.from({length:RUNS},(_,q)=>val(q,[i,j])).sort();
+      return{k:i,kb:j,n:a.res[i].n,nb:b.res[j].n,lo:pct(s,.1),mid:pct(s,.5),hi:pct(s,.9),stab:(hits.get(x)||0)/RUNS};
+    }).sort((u,v)=>v.mid-u.mid).slice(0,SHOW);
+  }
+
+  let A=null,B=null,bInfo=null,shown=[],job=0,open2=false;
+  const num=v=>Math.round(v);
+  function rows(list,pair){
+    shown=list.map(c=>c.k);
+    $('flist').replaceChildren(...list.map((c,rank)=>{
+      const li=el('li'),b=el('button');b.type='button';b.setAttribute('aria-pressed','false');
+      const head=el('div',null,'r');
+      head.append(el('b',pair?`${rank+1}. after ${c.n} + from ${c.nb}`:`${rank+1}. after ${c.n}`),el('span',String(num(c.mid)),'s'));
+      const bar=el('div',null,'bar'),seg=el('u'),tick=el('i');
+      const x=v=>clamp(v,0,100)+'%';
+      seg.style.left=x(c.lo);seg.style.width=clamp(c.hi-c.lo,.8,100)+'%';tick.style.left=x(c.mid);
+      bar.append(seg,tick);
+      b.append(head,bar,el('small',`${num(c.lo)} to ${num(c.hi)} · best three in ${Math.round(c.stab*100)}% of runs`));
+      b.onclick=()=>{
+        for(const o of $('flist').querySelectorAll('button'))o.setAttribute('aria-pressed','false');
+        b.setAttribute('aria-pressed','true');
+        if(prot&&prot.res[c.k]){pick(c.k,true);zoomTo(prot.res[c.k].n-5,prot.res[c.k].n+5)}
+      };
+      li.append(b);return li;
+    }));
+    if(prot)prot.cuts=shown.slice(0,SHOW);
+    strip();
+  }
+  function render(){
+    if(!A){$('flist').replaceChildren();prot&&(prot.cuts=null);return}
+    const pair=!!B;
+    $('fstat').textContent=pair
+      ? `${A.g.n} × ${B.g.n} positions, ${RUNS} runs each, seed ${SEED}`
+      : `${A.g.n} positions, ${RUNS} runs, seed ${SEED}`;
+    rows(pair?pairs(A,B):A.list.slice(0,SHOW),pair);
+  }
+  const working=t=>{$('fstat').textContent=t;$('flist').replaceChildren()};
+  function compute(){
+    if(!prot||A||!open2)return;
+    const no=++job,res=prot.res;
+    if(res.length<40){working('Too short to cut anywhere useful.');return}
+    if(res.some(r=>!Number.isFinite(r.x))){working('This structure file came without coordinates, so positions can’t be scored.');return}
+    working(`Scoring ${res.length} positions, ${RUNS} times over`);
+    setTimeout(()=>{
+      if(no!==job)return;
+      try{A=analyse(res);render()}
+      catch(e){console.error(e);working('Couldn’t score this one.')}
+    },30);
+  }
+  // Second protein
+  let findNo=0,waitB=0;
+  async function look(){
+    const text=$('fq').value.trim(),no=++findNo,box=$('fhits');
+    if(!text){box.replaceChildren();return}
+    if(!box.querySelector('button'))box.replaceChildren(el('p','Searching'));
+    try{
+      await ready;const r=await find(text);if(no!==findNo)return;
+      if(!r.length){box.replaceChildren(el('p',live?`Nothing found for “${text}”.`:`“${text}” isn’t in this preview.`));return}
+      box.replaceChildren(...r.slice(0,8).map(p=>{const b=el('button');b.type='button';
+        b.append(el('span',p.name),' ',el('em',[p.org.replace(/ \(.*/,''),p.len?`${p.len} long`:''].filter(Boolean).join(' · ')));
+        b.onclick=()=>take(p);return b}));
+    }catch(e){if(no===findNo)box.replaceChildren(el('p',e.message==='missing'?'Try a simpler name.':e.message))}
+  }
+  async function take(info){
+    if(info.acc===prot?.acc){$('fhits').replaceChildren(el('p','That is the protein you are already looking at.'));return}
+    const no=++job;
+    $('fsearch').hidden=true;$('fq').value='';$('fhits').replaceChildren();
+    $('fb').textContent=`${info.name} ×`;
+    working(`Loading ${info.name}`);
+    try{
+      const s=await fetchStructure(info.acc);if(no!==job)return;
+      const res=residues(s.cif);
+      if(res.length<40)throw new Oops('That one is too short to cut anywhere useful.');
+      working(`Scoring both chains, ${RUNS} times over`);
+      await new Promise(r=>setTimeout(r,30));if(no!==job)return;
+      B=analyse(res);bInfo=info;render();
+    }catch(e){
+      if(no!==job)return;B=null;bInfo=null;$('fb').textContent='Add a second protein';
+      working(e instanceof Oops?e.message:'Couldn’t load that one.');
+      if(A)setTimeout(render,2500);
+    }
+  }
+  $('fb').onclick=()=>{
+    if(B){B=null;bInfo=null;$('fb').textContent='Add a second protein';render();return}
+    const on=$('fsearch').hidden;$('fsearch').hidden=!on;
+    if(on){$('fq').focus();look()}
+  };
+  $('fq').oninput=()=>{clearTimeout(waitB);waitB=setTimeout(look,live?350:0)};
+  $('fq').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(waitB);$('fhits').querySelector('button')?.click()}};
+  $('fruns').textContent=`${RUNS}`;
+
+  return{
+    // A new protein: throw the scoring away, keep whichever second protein is chosen.
+    reset(){A=null;job++;shown=[];$('flist').replaceChildren();$('fstat').textContent='';compute()},
+    opened(on){open2=on;if(on)compute()},
+    marks:()=>shown.slice(0,SHOW)
+  };
+})();
+
+// ---------- wiring ----------
+$('form').onsubmit=e=>{e.preventDefault();clearTimeout(wait);const b=$('hits').querySelector('button');b&&!$('hits').hidden?b.click():search()};
+$('seq').onclick=e=>{const i=e.target.dataset?.i;if(i!=null)pick(+i)};
+$('seq').onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1,ArrowDown:10,ArrowUp:-10}[e.key];if(!d||!prot)return;e.preventDefault();pick(Math.max(0,Math.min(prot.res.length-1,sel<0?0:sel+d)),true)};
+$('reset').onclick=()=>move.reset();$('zin').onclick=()=>move.zoom(1.5);$('zout').onclick=()=>move.zoom(1/1.5);
+// Slide along the strip to travel down the chain; the full redraw waits until you let go
+{const c=$('strip'),to=(e,light)=>{if(!prot)return;const b=c.getBoundingClientRect(),i=Math.max(0,Math.min(prot.res.length-1,Math.floor((e.clientX-b.left)/b.width*prot.res.length)));if(!light||i!==sel)pick(i,!light,light)};let on=false;
+c.onpointerdown=e=>{on=true;try{c.setPointerCapture(e.pointerId)}catch{}to(e,true)};c.onpointermove=e=>{if(on)to(e,true)};c.onpointerup=e=>{if(on){on=false;to(e)}};c.onpointercancel=()=>{if(on){on=false;if(sel>=0)pick(sel)}}}
+// ---------- moving the protein ----------
+// Replaces 3Dmol's own mouse handling, which turned twice as fast up and down as sideways,
+// zoomed the opposite way from maps, stopped dead on release and let the protein drift away.
+//   drag = turn, scroll or pinch = zoom, sideways scroll = turn,
+//   two fingers, right button or Shift + drag = slide, double click = zoom to that spot
+const move=(()=>{
+  const S=$('stage'),FAR=150,TAN=Math.tan(Math.PI/18); // 3Dmol camera distance and half its 20 degree view
+  let p=[0,0,0],q=[0,0,0,1],d=100,gp=p,gd=d,gq=null,vx=0,vy=0,spin=0,h={p,d,q},busy=0,last=0;
+  const mul=([a,b,c,w],[x,y,z,v])=>[w*x+a*v+b*z-c*y,w*y-a*z+b*v+c*x,w*z+a*y-b*x+c*v,w*v-a*x-b*y-c*z];
+  const unit=k=>{const l=Math.hypot(...k);return k.map(n=>n/l)};
+  const turnBy=([x,y,z,w],[a,b,c])=>{const t=[2*(y*c-z*b),2*(z*a-x*c),2*(x*b-y*a)];return[a+w*t[0]+y*t[2]-z*t[1],b+w*t[1]+z*t[0]-x*t[2],c+w*t[2]+x*t[1]-y*t[0]]};
+  const back=([x,y,z,w])=>[-x,-y,-z,w];
+  const show=()=>viewer.setView([...p,FAR-d,...q]);
+  // The same drag turns the same amount in every direction: half a turn for 60% of the shorter side
+  const turn=(dx,dy)=>{const r=Math.hypot(dx,dy);if(!r)return;const a=r*Math.PI/(.6*Math.min(S.clientWidth,S.clientHeight))/2,k=Math.sin(a)/r;q=unit(mul([dy*k,dx*k,0,Math.cos(a)],q))};
+  const slide=(dx,dy)=>{const u=2*d*TAN/S.clientHeight,m=turnBy(back(q),[dx*u,-dy*u,0]);
+    let n=gp.map((c,i)=>c+m[i]);const off=n.map((c,i)=>c-h.p[i]),l=Math.hypot(...off),max=h.d*TAN*.75; // never further out than the protein's own edge
+    if(l>max)n=off.map((c,i)=>h.p[i]+c*max/l);gp=n;p=n};
+  const zoom=f=>{gd=Math.max(h.d*.12,Math.min(h.d*1.6,gd/f));go()};
+  const go=()=>{if(!busy&&viewer&&prot){last=performance.now();busy=requestAnimationFrame(tick)}};
+  function tick(now){
+    busy=0;if(!viewer||!prot)return;
+    const dt=Math.min(50,Math.max(1,now-last)),still=calm();last=now;
+    const e=t=>still?1:1-Math.exp(-dt/t);
+    if(!fingers.size&&(vx||vy)){turn(vx*dt,vy*dt);const k=still?0:Math.exp(-dt/140);vx*=k;vy*=k;if(Math.hypot(vx,vy)<.01)vx=vy=0}
+    if(spin){const s=Math.abs(spin)<.004?spin:spin*e(300);spin-=s;q=unit(mul([0,Math.sin(s/2),0,Math.cos(s/2)],q))}
+    if(gq){const s=q.reduce((t,c,i)=>t+c*gq[i],0)<0?-1:1,k=e(130);q=unit(q.map((c,i)=>c+(gq[i]*s-c)*k));if(Math.abs(q.reduce((t,c,i)=>t+c*gq[i],0))>.99999){q=gq;gq=null}}
+    d+=(gd-d)*e(80);p=p.map((c,i)=>c+(gp[i]-c)*e(110));
+    if(Math.abs(gd-d)<gd*.001)d=gd;
+    if(Math.hypot(...p.map((c,i)=>c-gp[i]))<.02)p=gp;
+    show();
+    if(vx||vy||spin||gq||d!==gd||p!==gp)busy=requestAnimationFrame(tick);
+  }
+  const halt=()=>{vx=vy=spin=0;gq=null};
+  const known=()=>{if(!$('tip').hidden){$('tip').hidden=true;try{localStorage.setItem('moved','1')}catch{}}};
+  function reset(){halt();gp=h.p;gd=h.d;gq=h.q;go()}
+
+  // Nearest amino acid to a point on screen; when two are close, the one in front
+  function at(x,y,reach){
+    const ca=viewer.selectedAtoms({atom:'CA'}),xy=viewer.modelToScreen(ca);let best=null,score=reach;
+    ca.forEach((a,i)=>{const r=Math.hypot(xy[i].x-x,xy[i].y-y);if(r>reach)return;const z=turnBy(q,[a.x,a.y,a.z])[2]-turnBy(q,p.map(c=>-c))[2],v=r-z*.25;if(best===null||v<score){best=a;score=v}});
+    return best}
+
+  const fingers=new Map();let path=0,downAt=0,many=false,tapAt=0,lastMove=0,tapXY=[0,0];
+  const pair=()=>{const [a,b]=[...fingers.values()];return{x:(a.x+b.x)/2,y:(a.y+b.y)/2,r:Math.hypot(a.x-b.x,a.y-b.y)||1}};
+  S.addEventListener('pointerdown',e=>{
+    if(e.target.closest('button')||!viewer||!prot)return;
+    try{S.setPointerCapture(e.pointerId)}catch{}
+    if(!fingers.size){path=0;downAt=e.timeStamp;many=false}else many=true;
+    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});halt();gp=p;gd=d;S.classList.add('held')});
+  S.addEventListener('pointermove',e=>{
+    const f=fingers.get(e.pointerId);if(!f||!viewer||!prot)return;
+    const dx=e.clientX-f.x,dy=e.clientY-f.y;path+=Math.hypot(dx,dy);
+    if(fingers.size===2){const a=pair();f.x=e.clientX;f.y=e.clientY;const b=pair();slide(b.x-a.x,b.y-a.y);zoom(b.r/a.r);known();return}
+    f.x=e.clientX;f.y=e.clientY;if(path<4||fingers.size>2)return;
+    if(e.shiftKey||e.buttons&2)slide(dx,dy);
+    else{turn(dx,dy);const t=Math.max(4,e.timeStamp-lastMove);vx=.6*vx+.4*dx/t;vy=.6*vy+.4*dy/t}
+    lastMove=e.timeStamp;known();go()});
+  const up=e=>{
+    if(!fingers.delete(e.pointerId))return;
+    if(fingers.size){vx=vy=0;return}
+    S.classList.remove('held');if(!viewer||!prot)return;
+    if(many||e.timeStamp-lastMove>70)vx=vy=0; // held still before letting go: stay put
+    const fast=Math.hypot(vx,vy);if(fast>.9){vx*=.9/fast;vy*=.9/fast}
+    const touch=e.pointerType==='touch';
+    if(e.type==='pointerup'&&!many&&e.button!==2&&path<(touch?10:5)&&e.timeStamp-downAt<500){
+      vx=vy=0;const a=at(e.clientX,e.clientY,touch?26:16),twice=e.timeStamp-tapAt<350&&Math.hypot(e.clientX-tapXY[0],e.clientY-tapXY[1])<30;
+      tapAt=twice?0:e.timeStamp;tapXY=[e.clientX,e.clientY];
+      if(twice){if(a){gp=[-a.x,-a.y,-a.z];gd=Math.min(d,h.d*.4);known()}else reset()}
+      else if(a){const i=prot.res.findIndex(r=>r.n===a.resi);if(i>=0)pick(i,true)}
+    }
+    go()};
+  S.addEventListener('pointerup',up);S.addEventListener('pointercancel',up);
+  S.addEventListener('wheel',e=>{
+    e.preventDefault();e.stopPropagation();if(!viewer||!prot)return;
+    const u=e.deltaMode===1?16:e.deltaMode===2?200:1,x=e.deltaX*u,y=Math.max(-120,Math.min(120,e.deltaY*u));
+    vx=vy=spin=0;known();
+    if(e.ctrlKey)zoom(Math.exp(-y*.012));
+    else if(Math.abs(x)>Math.abs(y)*1.2){turn(-x*.8,0);go()}
+    else zoom(Math.exp(-y*.0025))},{capture:true,passive:false});
+  // Keep 3Dmol's own handlers out of it
+  for(const t of['mousedown','mousemove','touchstart','touchmove','contextmenu'])$('gl').addEventListener(t,e=>{if(t==='contextmenu')e.preventDefault();e.stopPropagation()},{capture:true,passive:false});
+  S.addEventListener('gesturestart',e=>e.preventDefault());
+  S.onkeydown=e=>{
+    const t={ArrowLeft:[-40,0],ArrowRight:[40,0],ArrowUp:[0,-40],ArrowDown:[0,40]}[e.key];if(!viewer||!prot||e.target!==S)return;
+    if(t){vx=vy=0;turn(...t);go()}else if(e.key==='+'||e.key==='=')zoom(1.25);else if(e.key==='-')zoom(1/1.25);else if(e.key==='0')reset();else return;
+    e.preventDefault();known()};
+  let seen=false;try{seen=!!localStorage.getItem('moved')}catch{}
+  $('tip').textContent=matchMedia('(pointer:coarse)').matches?'Drag to turn, pinch to zoom':'Drag to turn, scroll to zoom';$('tip').hidden=seen;
+
+  return{zoom,reset,
+    home(v){halt();p=gp=v.slice(0,3);d=gd=FAR-v[3];q=v.slice(4,8);h={p,d,q}},
+    intro(){if(calm()){show();return}q=unit(mul([0,-Math.sin(Math.PI/3),0,Math.cos(Math.PI/3)],q));spin=Math.PI*2/3;show();go()},
+    show(atoms){if(!atoms.length)return;halt();const c=k=>atoms.reduce((t,a)=>t+a[k],0)/atoms.length,m=[c('x'),c('y'),c('z')];
+      const r=Math.max(...atoms.map(a=>Math.hypot(a.x-m[0],a.y-m[1],a.z-m[2])));gp=m.map(n=>-n);gd=Math.max(h.d*.12,Math.min(h.d,(r+6)/TAN/Math.min(1,S.clientWidth/S.clientHeight)));go()},
+    // The window or a panel changed size: refit, keeping the person's angle and relative zoom
+    resize(){viewer.resize();if(!prot||!viewer.selectedAtoms({}).length)return;const z=gd/h.d,at=gp===h.p;viewer.setView([0,0,0,0,0,0,0,1]);viewer.zoomTo();viewer.zoom(innerWidth<600?.86:1.1);const v=viewer.getView();h={p:v.slice(0,3),d:FAR-v[3],q:h.q};d=gd=h.d*z;if(at)p=gp=h.p;show()}};
+})();
+
+// ---------- the name is the search box ----------
+const showName=()=>{$('q').value=named;$('q').title=named;$('q').style.setProperty('--n',named.length)};
+function menu(on){
+  if(on===!$('menu').hidden)return;
+  $('menu').hidden=!on;$('more').setAttribute('aria-expanded',on);clearTimeout(wait);
+  if(on){$('hits').hidden=true;$('hits').replaceChildren();$('chips').hidden=false}
+  else{searchNo++;showName();$('q').blur()}
+}
+$('q').onfocus=()=>{menu(true);$('q').select()};
+$('more').onclick=()=>menu($('menu').hidden);
+$('q').oninput=()=>{menu(true);$('q').style.setProperty('--n',Math.max(11,$('q').value.length+1));clearTimeout(wait);wait=setTimeout(search,live?350:0)};
+$('q').onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();$('menu').querySelector('div:not([hidden])>button')?.focus()}};
+$('menu').onkeydown=e=>{const to={ArrowDown:'nextElementSibling',ArrowUp:'previousElementSibling'}[e.key];if(to){e.preventDefault();(document.activeElement[to]||$('q')).focus()}};
+document.addEventListener('pointerdown',e=>{if(!$('top').contains(e.target))menu(false)},true);
+$('top').addEventListener('focusout',e=>{if(e.relatedTarget&&!$('top').contains(e.relatedTarget))menu(false)});
+
+// ---------- panels ----------
+function panel(which){
+  const cur=which&&($('panel').hidden||$('p-'+which).hidden)?which:null;
+  $('panel').hidden=!cur;document.body.classList.toggle('open',!!cur);$('panel').scrollTop=0;
+  for(const b of document.querySelectorAll('nav button')){const on=b.dataset.p===cur;b.setAttribute('aria-expanded',on);$('p-'+b.dataset.p).hidden=!on}
+  if(cur==='letters'&&sel>=0)spans[sel]?.scrollIntoView({block:'center'});
+  cut.opened(cur==='fuse');
+}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>panel(b.dataset.p);
+$('shut').onclick=()=>panel();
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('menu').hidden)menu(false);else panel()}});
+$('meaning').replaceChildren(...BANDS.flatMap(b=>[el('h3',b.t),el('p',b.d)]));
+
+// ---------- the field behind it ----------
+// One speck per amino acid, brighter where the model is sure, scattered by a seed made
+// from the accession so each protein gets its own sky. They sit still until the pointer
+// comes near, then lift and drift apart. There is no loop: frames stop once the field
+// has settled, so an idle page costs nothing. Greens and greys only, because blue,
+// yellow and orange belong to confidence.
+const dust=(()=>{
+  const c=$('dust'),x=c.getContext('2d'),REACH=170;
+  let dots=[],w=0,h=0,box={left:0,top:0},mx=-1e5,my=-1e5,busy=0,last=0;
+  const still=()=>calm()||matchMedia('(pointer:coarse)').matches;
+  const rnd=s=>()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+  function build(){
+    w=c.clientWidth;h=c.clientHeight;if(!w||!h)return;
+    const d=Math.min(2,devicePixelRatio||1);c.width=w*d;c.height=h*d;x.setTransform(d,0,0,d,0,0);
+    box=c.getBoundingClientRect();
+    const res=prot?.res||[],n=Math.max(60,Math.min(res.length||260,Math.round(w*h/3400),420));
+    let seed=7;for(const ch of prot?.acc||'AF')seed=(seed*31+ch.charCodeAt(0))|0;
+    const r=rnd(seed);dots=[];
+    for(let i=0;i<n;i++){
+      const p=res.length?res[Math.floor(i/n*res.length)].p:80;
+      dots.push({x:r()*w,y:r()*h,dx:0,dy:0,g:0,r:.5+r()*1.1,
+        b:.09+.17*Math.min(1,Math.max(0,(p-30)/65))});
+    }
+    paintDust();
+  }
+  function paintDust(){
+    x.clearRect(0,0,w,h);
+    // Threads from the pointer to whatever it has woken, drawn under the specks
+    x.strokeStyle='#79b6a2';x.lineWidth=1;
+    for(const o of dots){
+      if(o.g<.06)continue;
+      x.globalAlpha=o.g*.3;
+      x.beginPath();x.moveTo(mx,my);x.lineTo(o.x+o.dx,o.y+o.dy);x.stroke();
+    }
+    for(const o of dots){
+      x.globalAlpha=Math.min(.95,o.b+o.g*.72);
+      x.fillStyle=o.g>.02?'#dff0e6':'#cfe0d6';
+      x.beginPath();x.arc(o.x+o.dx,o.y+o.dy,o.r+o.g*1.5,0,6.283);x.fill();
+    }
+    x.globalAlpha=1;
+  }
+  function tick(now){
+    busy=0;const dt=Math.min(50,Math.max(1,now-last));last=now;
+    const k=1-Math.exp(-dt/110);let moving=false;
+    for(const o of dots){
+      const ax=mx-o.x,ay=my-o.y,q=Math.hypot(ax,ay);
+      const t=q<REACH?(1-q/REACH)**2:0;
+      const px=t?-ax/q*t*17:0,py=t?-ay/q*t*17:0;
+      o.g+=(t-o.g)*k;o.dx+=(px-o.dx)*k;o.dy+=(py-o.dy)*k;
+      if(Math.abs(t-o.g)>.004||Math.abs(px-o.dx)>.1||Math.abs(py-o.dy)>.1)moving=true;
+    }
+    paintDust();
+    if(moving){last=now;busy=requestAnimationFrame(tick)}
+  }
+  const go=()=>{if(!busy&&dots.length){last=performance.now();busy=requestAnimationFrame(tick)}};
+  addEventListener('pointermove',e=>{if(still()||e.pointerType!=='mouse')return;mx=e.clientX-box.left;my=e.clientY-box.top;go()},{passive:true});
+  addEventListener('pointerleave',()=>{mx=my=-1e5;go()},{passive:true});
+  addEventListener('blur',()=>{mx=my=-1e5;go()});
+  return{build};
+})();
+const sizeWatch=new ResizeObserver(()=>{if(viewer)move.resize();strip();dust.build()});sizeWatch.observe($('stage'));
+new ResizeObserver(()=>dust.build()).observe($('dust'));
+
+
+const ready=(async()=>{
+  try{await get(UNIPROT+'P00698?fields=accession&format=json','json',8000);live=true}catch{}
+  if(!live)try{library=await get('data/library.json','json')}catch{}
+  const ex=EXAMPLES.filter(e=>live||library.some(p=>p.acc===e[1]));
+  if(!live)library.filter(p=>!ex.some(e=>e[1]===p.acc)).forEach(p=>ex.push([p.chip,p.acc]));
+  $('chips').replaceChildren(...ex.map(([t,a])=>{const b=el('button',t,'t');b.type='button';b.dataset.acc=a;b.setAttribute('aria-pressed','false');b.onclick=()=>open(a);return b}));
+  if(!live&&library.length){$('mode').hidden=false;$('mode').textContent=`Preview: ${library.length} saved proteins. Outside this preview, search covers all of UniProt.`}
+})();
+ready.then(()=>{
+  const want=location.hash.slice(1).toUpperCase();
+  if(!live&&!library.length){say('Couldn’t reach UniProt, and no saved proteins came with this copy. Check your connection, then try again.',()=>location.reload());return}
+  open(ACC.test(want)&&(live||library.some(p=>p.acc===want))?want:'P19367');
+});
+addEventListener('hashchange',()=>{const w=location.hash.slice(1).toUpperCase();if(ACC.test(w)&&w!==prot?.acc)open(w)});
+}
+</script>
+</body>
+</html>
