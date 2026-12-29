@@ -359,6 +359,7 @@ async function open(acc,info){
      await new Promise(r=>setTimeout(r,30)); if(no!==loadNo)return;
     try{draw(s.cif);say('')}
     catch(e){console.error(e);say('Your browser couldn’t draw the 3D view. The scores and letters still work.',true)}
+    countUp();
   }catch(e){
     if(no!==loadNo)return; if(!(e instanceof Oops))console.error(e);
     say(e instanceof Oops?e.message:'Something went wrong opening this protein.',()=>open(acc,info));
@@ -366,10 +367,28 @@ async function open(acc,info){
 }
 
 // ---------- confidence ----------
+// The big number counts up to its value, so the page arrives at an answer rather
+// than asserting one. Held still for anyone who has asked for less motion.
+let counting=0,shown=null;
+// Called once the structure is on screen, so the count isn't competing with the draw.
+function countUp(){if(shown)shown()}
+function countTo(target,fmt,now){
+  const e=$('pct');cancelAnimationFrame(counting);
+  if(calm()){e.textContent=fmt(target);shown=null;return}
+  if(!now){shown=()=>countTo(target,fmt,true);e.textContent=fmt(0);return}
+  shown=null;
+  const t0=performance.now(),MS=900;
+  const step=now=>{
+    const k=Math.min(1,(now-t0)/MS),v=target*(1-Math.pow(1-k,3));
+    e.textContent=fmt(k<1?Math.min(target,Math.max(0,v)):target);
+    if(k<1)counting=requestAnimationFrame(step);
+  };
+  e.textContent=fmt(0);counting=requestAnimationFrame(step);
+}
 function readout(){
   const r=prot.res,n=r.length,count=[0,0,0,0]; r.forEach(x=>count[band(x.p)]++);
   const sure=(count[0]+count[1])/n*100, pc=v=>v>0&&v<1?'<1%':v>99&&v<100?'>99%':Math.round(v)+'%';
-  $('big').hidden=false;$('pct').textContent=pc(sure);
+  $('big').hidden=false;countTo(sure,pc);
   $('strip').setAttribute('aria-label',BANDS.map((b,i)=>`${b.t} ${pc(count[i]/n*100)}`).join(', '));
   $('bands').replaceChildren(...BANDS.map((b,i)=>{
     const e=el('button'),sw=el('i');sw.style.background=b.c;e.type='button';e.setAttribute('aria-pressed','false');
