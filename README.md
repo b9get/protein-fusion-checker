@@ -1,9 +1,8 @@
 # Protein fusion checker
 
-A browser tool for looking at a predicted protein structure, seeing how much of it the
-model actually believes, and finding the places in the chain you could cut it to fuse it
-to something else — with a range and a stability figure on every candidate instead of a
-single confident-looking number.
+A website that allows you to physically see protein shapes. It also ranks where each
+protein could be cut to join to another one. Instead of one value, it shows a range at
+each spot.
 
 **Live:** https://b9get.github.io/protein-fusion-checker/
 
@@ -21,31 +20,35 @@ that way if the scoring had been set up slightly differently.
 
 ## What it does
 
-Type an enzyme name. It finds the protein in UniProt, pulls the already-folded structure
-from the AlphaFold Protein Structure Database, and draws it in 3D coloured by the model's
-own per-residue confidence (pLDDT). The headline number is the share of the chain the
-model rates 70 or above. The sequence is linked to the structure in both directions — tap
-a letter to find it in space, tap the structure to find the letter.
+If you type a name into the searchbar, the website will first find the protein in UniProt
+before scouring the AlphaFold database and pulling up a 3D model of the structure. The
+different colors on the protein reflect how confident AlphaFold is for each part of the
+protein. The large number on the screen is the percent of the chain that scores 70 or
+above on that confidence. Additionally, the sequence and the 3D model are linked. If you
+tap on a letter, it'll show up in the model, and vice versa: if you tap on the model,
+it'll show up in the letters.
 
-The part I actually care about is the **Fuse** panel. Fusing two proteins means cutting
-each one and joining the pieces, and most fusions fail because the cut went through
-something that was holding the fold together. So the panel walks every position in the
-chain, scores it as a cut site on five structural terms, and then re-runs the entire
-ranking 240 times with the arbitrary parts of the scoring shuffled. Every candidate comes
-out with a median score, a 10th-to-90th-percentile band, and the percentage of runs in
-which it stayed in the top three. Add a second protein and the list becomes ranked pairs
-of cuts, scored run by run against the same shuffled preferences.
+I think the most interesting part of this project is the **Fuse** panel. Fusing two
+proteins essentially means that you cut each one and join the pieces. However, most
+fusions fail because the cut went through something that was holding the fold together. So
+the panel checks every position in the chain and scores it as a cut site on five
+structural terms. After doing this, it reruns the entire ranking 240 times, with the
+arbitrary parts of the scoring being shuffled. Each candidate gets its own median score, a
+10th to 90th percentile band, and the percentage of runs in which it stayed in the top
+three. If you add a second protein, the list becomes ranked pairs of cuts, scored run by
+run against the same shuffled preferences.
 
 ## Method
 
 ### The five terms
 
-Each position `k` in the chain gets a score from 0 to 100, built from five things read off
-the predicted structure. All five are normalised against the 90th percentile of the same
-chain, so the score is a comparison *within* one protein and means nothing across
-proteins.
+Based on the five traits listed in the table below, each position within the chain gets a
+value from 0 - 100 for how good a place it is to cut. This score only compares positions
+within the same protein. The flexibility trait peaks at a confidence value of 70, since
+anything much lower than this value just means the protein shape is unknown, and anything
+much higher usually means this spot is rigid.
 
-| Term | Weight | What it measures | Why it matters |
+| Term | Weight | Measures | Reason |
 |---|---|---|---|
 | Contacts severed | 0.34 | Residue pairs that are close in space but ≥5 apart in sequence, and sit on opposite sides of the cut | A cut that separates residues currently touching each other tears the fold apart |
 | Flexibility | 0.22 | Mean pLDDT in a window around the cut, scored to peak at 70 | Loops and linkers are the right place to cut. Cores are wrong, and so is pure guesswork |
@@ -53,17 +56,13 @@ proteins.
 | Regular structure | 0.16 | Whether the position is inside a helix or a sheet, detected from Cα distance geometry | Cutting mid-helix removes the hydrogen bonding that holds it |
 | Bulk | 0.10 | How far the cut is from either end of the chain | Both pieces have to be big enough to fold on their own |
 
-The flexibility term is the one that needed thought. A naive version rewards low
-confidence, which is wrong: a region the model rates 30 isn't known to be a loop, it's
-just unknown. So the term peaks at pLDDT 70 — confident enough that the model believes
-it, floppy enough that it isn't a packed core — and falls off in both directions.
-
 ### The 240 runs
 
-Four things in that scoring are judgement calls, not measurements: the five weights, the
-distance that counts as a "contact", the window width used for flexibility, and the
-confidence values themselves. So the whole ranking runs 240 times, and each run draws its
-own:
+The four parts that affect scoring are the choices of the weights, the contact distance,
+the flexibility window, and the confidence values. Whenever a ranking runs, it runs 240
+times, to see which cut sites still rank well when those choices change. On every run,
+each of these four values changes. Additionally, the confidence values shift more where
+AlphaFold is less sure.
 
 - **weights** — each nominal weight multiplied by `exp(N(0, 0.4))` and renormalised, so
   the five terms trade places in importance from run to run
@@ -73,34 +72,33 @@ own:
   `(100 − pLDDT) / 5`, so a residue the model rates 95 barely moves and one it rates 50
   moves by about 10 either way
 
-That last one is the bit I like. The noise added is the model's own uncertainty, not an
-arbitrary number I picked.
-
-Each run produces a complete ranking. A candidate's reported band is the 10th to 90th
-percentile of its score across the 240 runs, and its stability figure is the percentage
-of runs in which it, or a position within 4 residues of it, was in that run's top three.
-Neighbouring positions in the same loop are the same answer, not ten answers, so
-candidates are kept at least 8 apart and nearby positions count toward each other's
-stability.
-
-The seed is fixed at 7, so the page gives the same answer every time you load it.
+Each run gives a full ranking, and the range shown for each cut site goes from the 10th to
+the 90th percentile of its score across the 240 runs. Stability is the percentage of runs
+where that specific site, or one within 4 positions of it, made the top three. Suggested
+sites are at least 8 positions apart, since sites right next to each other are basically
+the same. Finally, shuffling is fixed, so the page doesn't change its answer even if it
+reloads.
 
 ### What the stability figure is and isn't
 
-It measures whether a cut site holds its rank when the arbitrary choices change. It is not
-a probability that the fusion works. A candidate at 100% means the structure is saying it
-clearly; a candidate at 5% means my scoring was saying it, and a slightly different
-scoring wouldn't have. On lysozyme the top site holds 100% of runs and five of the eight
-candidates sit under 5% — the list is one real answer and seven artefacts, and without
-this column you'd read it as eight ranked options. On DNA topoisomerase I, four of the
-eight candidates fall below 1%.
+To expand more on the stability number, it measures whether a cut site can hold its rank
+when the arbitrary choices change. It's not a probability that measures how well the
+fusion between two proteins would work. Instead, if a candidate is at 100%, that means it
+stays in the top three even when the other choices change. Meanwhile, if a candidate is at
+5%, that means the site only ranked well under a few sets of choices, so changing them
+drops it out of the top three. For example, on lysozyme, the top site holds 100% of the
+runs, and 5 of the 8 candidates sit under 5%. Meanwhile, on DNA topoisomerase I, 4 of the
+8 candidates fall below 1%, which means that each of those positions ranked top 3 in two
+runs at most. So their ranking tells you more about the scoring choices than the protein
+structure itself.
 
 ### Performance
 
-All client-side. The expensive part is the all-pairs distance pass, done once per protein
-with a difference array so that all five contact radii are accumulated in the same sweep;
-the 240 runs are then cheap because they only re-weight precomputed terms. Measured on
-this machine: 29 ms for 147 residues, 78 ms for 765.
+The performance is all client side, which means the scoring runs in your browser and not
+on a server. The slowest part of this website is measuring the distance between every pair
+of positions in the protein. However, the 240 runs themselves are still fast because once
+the distances are measured, they're able to be reused. For example, in one test, this took
+29 milliseconds for a protein with 147 positions and 78 milliseconds for one with 765.
 
 ## Limitations
 
